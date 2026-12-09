@@ -3442,34 +3442,178 @@ def scan_mcode(owner: str) -> tuple[list[UsageRow], bool]:
   return rows, complete
 
 
+# -------------------------------------------------------------- JiuwenSwarm
+
+
+def jiuwenswarm_data_dir() -> Path:
+  value = os.environ.get("JIUWENSWARM_DATA_DIR", "").strip()
+  if value:
+    return Path(os.path.abspath(os.path.expanduser(value)))
+  return Path.home() / ".jiuwenswarm"
+
+
+def jiuwenswarm_routes(data_dir: Path | None = None) -> dict[str, str]:
+  """model_name -> the collector that bills its api_base ("" for one nothing
+  here can place, or a name the config sends to two places), from every
+  model_client_config block in JiuwenSwarm's config.yaml. JiuwenSwarm books
+  each turn under that model_name alone, so this is all that says where a
+  turn went. The blocks sit inside lists, which _yaml_blocks skips, so the
+  lines are read on their own."""
+  try:
+    text = ((data_dir or jiuwenswarm_data_dir()) / "config" / "config.yaml").read_text(encoding="utf-8", errors="replace")
+  except OSError:
+    return {}
+  routes: dict[str, str] = {}
+  block: dict[str, str] | None = None
+  block_indent = -1
+
+  def close() -> None:
+    if block and block.get("model_name"):
+      name = block["model_name"]
+      owner = endpoint_owner(block.get("api_base"))
+      routes[name] = owner if routes.get(name, owner) == owner else ""
+
+  for raw in text.splitlines():
+    body = raw.rstrip()
+    stripped = body.lstrip(" ")
+    if not stripped or stripped.startswith("#"):
+      continue
+    # A list item's first key sits after its dash, at its siblings' indent.
+    if stripped.startswith("- "):
+      stripped = stripped[2:].lstrip(" ")
+    indent = len(body) - len(stripped)
+    if block is not None and indent <= block_indent:
+      close()
+      block = None
+    key, colon, value = stripped.partition(":")
+    if not colon or (value and not value.startswith(" ")):
+      continue
+    key = key.strip().strip("'\"")
+    value = value.split(" #", 1)[0].strip().strip("'\"")
+    if block is None:
+      if key == "model_client_config" and not value:
+        block, block_indent = {}, indent
+    elif key in ("model_name", "api_base") and value:
+      block.setdefault(key, value)
+  close()
+  return routes
+
+
+def jiuwenswarm_route_owner(model: Any, routes: dict[str, str]) -> str | None:
+  """The collector that bills a JiuwenSwarm turn on `model`: its api_base's
+  (a provider's host, or the user's own hardware, where a cloud-tagged model
+  only passed through a local Ollama daemon to Ollama's servers). A model
+  gone from the config, or behind a gateway nothing here can place, is
+  nobody's here."""
+  owner = routes.get(str(model or "")) or None
+  return "ollama" if owner == "local" and cloud_model(model) else owner
+
+
+def jiuwenswarm_scan_match() -> dict[str, Any]:
+  """For a collector's cached_scan(match=...): which collector each model
+  bills, which the config can change without a session changing."""
+  return {"jiuwenswarmRoutes": [list(item) for item in sorted(jiuwenswarm_routes().items())]}
+
+
+def scan_jiuwenswarm(owner: str) -> tuple[list[UsageRow], bool]:
+  """JiuwenSwarm's turns and typed prompts that `owner` bills, as rows, and
+  whether every session was read. JiuwenSwarm writes one chat.usage_summary
+  per request, after the user line that asked it, holding that request's
+  tokens across every model call it made; its input_tokens include the cache
+  hits it also reports as cache_tokens. A prompt goes with the model of the
+  turn that answered it; one left unanswered with the session's last model."""
+  root = jiuwenswarm_data_dir() / "profile" / "agent" / "sessions"
+  if not root.is_dir():
+    return [], True
+  routes = jiuwenswarm_routes()
+  try:
+    found = sorted(path for path in root.glob("*/history.jsonl") if path.is_file())
+  except OSError:
+    return [], False
+  complete = True
+  rows: list[UsageRow] = []
+  for path in found:
+    # One directory per session, named by its id.
+    session = "jiuwenswarm:" + path.parent.name
+    pending: list[str] = []
+    model = ""
+    seen: set[str] = set()
+    try:
+      with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for raw in handle:
+          try:
+            entry = json.loads(raw)
+          except Exception:
+            # A line nested too deep to parse is a RecursionError, not a
+            # ValueError; either way only that line is lost.
+            continue
+          if not isinstance(entry, dict):
+            continue
+          day = local_day(entry.get("timestamp"))
+          if day is None:
+            continue
+          if entry.get("role") == "user" and not entry.get("event_type"):
+            pending.append(day)
+            continue
+          if entry.get("event_type") != "chat.usage_summary":
+            continue
+          # A request's summary written twice is one request.
+          request = str(entry.get("request_id") or "")
+          if request and request in seen:
+            continue
+          seen.add(request)
+          model = str(entry.get("model") or "").strip()
+          route = jiuwenswarm_route_owner(model, routes)
+          if route == owner:
+            rows.extend(UsageRow(prompt_day, session, owner, model, 0, 0, 0, 0) for prompt_day in pending)
+          pending = []
+          usage = entry.get("usage")
+          if route != owner or not isinstance(usage, dict):
+            continue
+          cache_read = token_count(usage.get("cache_tokens"))
+          input_tokens = max(0, token_count(usage.get("input_tokens")) - cache_read)
+          output_tokens = token_count(usage.get("output_tokens"))
+          if not (input_tokens or output_tokens or cache_read):
+            continue
+          rows.append(UsageRow(day, session, owner, model, input_tokens, output_tokens, cache_read, 0, prompts=0))
+      if pending and jiuwenswarm_route_owner(model, routes) == owner:
+        rows.extend(UsageRow(prompt_day, session, owner, model, 0, 0, 0, 0) for prompt_day in pending)
+    except OSError:
+      complete = False
+  return rows, complete
+
+
 # -------------------------------------------- harnesses routed by base URL
 #
-# Claude Code, MiniMax Code and Codex send to whatever endpoint they are
-# given, and record only a model or a route's name, so the collector of every
-# provider they can be pointed at (and `local`, for the user's own hardware)
-# reads them, each keeping what claude_code_owner(), mcode_route_owner() and
-# codex_route_owner() say it bills. The local collector reads Codex with a
+# Claude Code, MiniMax Code, JiuwenSwarm and Codex send to whatever endpoint
+# they are given, and record only a model or a route's name, so the collector
+# of every provider they can be pointed at (and `local`, for the user's own
+# hardware) reads them, each keeping what claude_code_owner(),
+# mcode_route_owner(), jiuwenswarm_route_owner() and codex_route_owner() say
+# it bills. The local collector reads Codex with a
 # rule of its own, since it also counts provider ids no base_url names.
 
 
 def routed_sources() -> list[Path]:
   """The stores scan_routed() reads, for a collector's scan sources."""
-  return [claude_code_dir() / "projects", mcode_data_dir(), codex_home()]
+  return [claude_code_dir() / "projects", mcode_data_dir(), jiuwenswarm_data_dir(), codex_home()]
 
 
 def routed_match() -> dict[str, Any]:
   """What scan_routed() decided owners under, for cached_scan(match=...)."""
-  return {**claude_code_scan_match(), **mcode_scan_match(), **codex_scan_match()}
+  return {**claude_code_scan_match(), **mcode_scan_match(), **jiuwenswarm_scan_match(), **codex_scan_match()}
 
 
 def scan_routed(owner: str, reuse: bool = True) -> tuple[list[UsageRow], bool]:
-  """Claude Code's, MiniMax Code's and Codex's usage that `owner` bills, and
-  whether every session was read. `reuse=False` reads every Codex rollout
-  again rather than from its per-file cache."""
+  """Claude Code's, MiniMax Code's, JiuwenSwarm's and Codex's usage that
+  `owner` bills, and whether every session was read. `reuse=False` reads
+  every Codex rollout again rather than from its per-file cache."""
   claude_rows, claude_complete = claude_code_usage(owner)
   mcode_rows, mcode_complete = scan_mcode(owner)
+  jiuwen_rows, jiuwen_complete = scan_jiuwenswarm(owner)
   codex_rows, codex_complete = ([], True) if owner == "local" else scan_codex_routed(owner, reuse)
-  return claude_rows + mcode_rows + codex_rows, claude_complete and mcode_complete and codex_complete
+  rows = claude_rows + mcode_rows + jiuwen_rows + codex_rows
+  return rows, claude_complete and mcode_complete and jiuwen_complete and codex_complete
 
 
 # ------------------------------------------------------------------ limits

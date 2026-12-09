@@ -435,6 +435,48 @@ for n, (provider, stem, owner) in enumerate(MCODE_ROUTES):
   cells.append({"tag": tag, "provider": provider, "api": "", "source": "mcode", "tokens": tokens, "owner": owner})
 
 
+# JiuwenSwarm sessions, one per model its config.yaml declares, inside the
+# lists ruamel writes: a model is whatever its api_base's host bills
+# (DeepSeek, OpenRouter, this machine, Ollama for a cloud-tagged model a local
+# daemon forwards), and one at a gateway nothing can place, gone from the
+# config, or sent to two places under one name, nobody's. Its input_tokens
+# include the cache hits it reports apart, which count once.
+JIUWEN_MODELS = [
+  ("https://api.deepseek.com", "deepseek-jiuwen@", "deepseek"),
+  ("https://openrouter.ai/api/v1", "router-jiuwen@", "openrouter"),
+  ("http://127.0.0.1:8080/v1", "plain-jiuwen@", "local"),
+  ("http://127.0.0.1:11434/v1", "gpt-oss-jiuwen@:120b-cloud", "ollama"),
+  ("https://llm.acme.example/v1", "acme-jiuwen@", None),
+  (None, "gone-jiuwen@", None),
+  ("twice", "twice-jiuwen@", None),
+]
+jiuwen_config = ["models:", "  defaults:"]
+for n, (api_base, stem, owner) in enumerate(JIUWEN_MODELS):
+  tag = f"zq{len(cells):03d}"
+  model = model_for(stem, tag)
+  tokens, cache = 85000 + 100 * n, 500 + n
+  bases = ["https://api.deepseek.com", "https://openrouter.ai/api/v1"] if api_base == "twice" else [api_base] if api_base else []
+  for base in bases:
+    jiuwen_config += [
+      "  - model_client_config:",
+      f"      api_base: {base}",
+      "      api_key: sk-placeholder",
+      f"      model_name: {model}",
+      "    is_default: false",
+      f"    alias: {model}",
+    ]
+  session = home / f".jiuwenswarm/profile/agent/sessions/process_cli_{tag}/history.jsonl"
+  session.parent.mkdir(parents=True)
+  session.write_text("".join(json.dumps(line) + "\n" for line in (
+    {"id": f"{tag}:user", "role": "user", "request_id": tag, "timestamp": now_ms / 1000, "content": "go"},
+    {"id": f"{tag}:assistant", "role": "assistant", "request_id": tag, "timestamp": now_ms / 1000, "event_type": "chat.usage_summary",
+     "model": model, "usage": {"input_tokens": tokens, "output_tokens": 0, "total_tokens": tokens, "cache_tokens": cache}},
+  )))
+  cells.append({"tag": tag, "provider": f"jiuwenswarm:{api_base}", "api": "", "source": "jiuwenswarm", "tokens": tokens, "owner": owner})
+(home / ".jiuwenswarm/config").mkdir()
+(home / ".jiuwenswarm/config/config.yaml").write_text("\n".join(jiuwen_config + ["  groups: []", ""]))
+
+
 # Codex 0.163 rollouts with a remote compaction, as it writes one: a
 # token_usage_record for every response, the compaction's included, where the
 # token_count after the compaction spends nothing and the next one counts only

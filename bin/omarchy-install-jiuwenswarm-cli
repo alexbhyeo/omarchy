@@ -10,15 +10,22 @@
 #
 # The jiuwen-omarchy branch carries --prompt-interactive, which omarchy-agent
 # uses to open the CLI with a starting prompt; it installs from there until
-# that flag reaches upstream's develop. OMARCHY_JIUWENSWARM_SOURCE points the
-# install elsewhere: another git ref, or a local checkout.
+# that flag reaches upstream's develop. OMARCHY_JIUWENSWARM_REPO and
+# OMARCHY_JIUWENSWARM_REF point the install at another repository or ref.
+#
+# workswarm and its agent-gateway dependency pin openjiuwen to different
+# commits, and the project settles that with [tool.uv] override-dependencies.
+# uv honours those only inside the project, never for `uv tool install`, so
+# the install clones the source, reads the overrides from its pyproject.toml
+# and hands them to uv explicitly. Installing from the git URL alone fails.
 #
 # Each mode is named outright, as for omarchy-install-hermes-cli: a menu guard
 # runs --check, so a default of --now would turn a guard into an install.
 
 set -euo pipefail
 
-source=${OMARCHY_JIUWENSWARM_SOURCE:-git+https://github.com/alexbhyeo/jiuwenswarm.git@jiuwen-omarchy}
+repo=${OMARCHY_JIUWENSWARM_REPO:-https://github.com/alexbhyeo/jiuwenswarm.git}
+ref=${OMARCHY_JIUWENSWARM_REF:-jiuwen-omarchy}
 command="$HOME/.local/bin/jiuwenswarm-process"
 data_dir=${JIUWENSWARM_DATA_DIR:-$HOME/.jiuwenswarm}
 
@@ -28,8 +35,16 @@ case ${1:-} in
   [[ -x $command ]]
   ;;
 --now)
-  echo "Installing JiuwenSwarm from $source..."
-  uv tool install --force --python 3.13 "$source"
+  echo "Installing JiuwenSwarm from $repo ($ref)..."
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  git clone --quiet --depth 1 --branch "$ref" "$repo" "$work/src"
+  uv run --no-project --python 3.13 python -c '
+import sys, tomllib
+with open(sys.argv[1], "rb") as f:
+  print("\n".join(tomllib.load(f).get("tool", {}).get("uv", {}).get("override-dependencies", [])))
+' "$work/src/pyproject.toml" >"$work/overrides.txt"
+  uv tool install --force --python 3.13 --overrides "$work/overrides.txt" "$work/src"
   # The folder JiuwenSwarm loads installed skills from, so Omarchy's skills are
   # linked in before the first session creates it.
   mkdir -p "$data_dir/profile/agent/workspace/skills"

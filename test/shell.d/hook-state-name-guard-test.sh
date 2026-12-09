@@ -104,3 +104,43 @@ HOME="$fake_home" "$ROOT/bin/omarchy-state" clear "restart-*-required"
 [[ ! -e $state_dir/restart-a-required && ! -e $state_dir/restart-b-required && -f $state_dir/keep-me ]] ||
   fail "omarchy state clear still clears matching patterns only"
 pass "omarchy state clear still clears matching patterns only"
+
+# --- hook events handed to JiuwenSwarm ----------------------------------------
+
+# The jiuwenswarm sample hands its event to omarchy-agent-event, which starts
+# the agent as a transient unit with the user's prompt, the hook's $1 filled in.
+agent_bin="$work_dir/agent-bin"
+mkdir -p "$agent_bin" "$fake_home/.local/bin" "$fake_home/.config/omarchy/hooks/theme-set.d" "$fake_home/.config/omarchy/agent-events"
+cat >"$agent_bin/systemd-run" <<'SH'
+#!/bin/bash
+printf '%s\0' "$@" >"$HOME/systemd-run.args"
+SH
+cat >"$fake_home/.local/bin/jiuwenswarm-process" <<'SH'
+#!/bin/bash
+exit 0
+SH
+chmod +x "$agent_bin/systemd-run" "$fake_home/.local/bin/jiuwenswarm-process"
+cp "$ROOT/config/omarchy/hooks/theme-set.d/jiuwenswarm.sample" "$fake_home/.config/omarchy/hooks/theme-set.d/jiuwenswarm"
+run_event_hook() {
+  HOME="$fake_home" XDG_CONFIG_HOME="$fake_home/.config" PATH="$agent_bin:$ROOT/bin:$PATH" \
+    "$ROOT/bin/omarchy-hook" theme-set "$@" >/dev/null
+}
+
+run_event_hook tokyo-night
+[[ ! -e $fake_home/systemd-run.args ]] ||
+  fail "an event without a prompt file starts no agent"
+pass "an event without a prompt file starts no agent"
+
+printf 'The theme is now {{argument}}. Note it.\n' >"$fake_home/.config/omarchy/agent-events/theme-set.md"
+run_event_hook tokyo-night
+mapfile -d '' -t run_args <"$fake_home/systemd-run.args"
+[[ ${run_args[*]} == "--user --collect --quiet --unit=omarchy-agent-event-theme-set-"* ]] ||
+  fail "the theme-set hook starts JiuwenSwarm as a transient user unit" "${run_args[*]}"
+[[ ${run_args[-1]} == "The theme is now tokyo-night. Note it." && ${run_args[-6]} == "$fake_home/.local/bin/jiuwenswarm-process" ]] ||
+  fail "the agent runs the event's prompt with the hook argument filled in" "${run_args[*]}"
+pass "a hook event runs JiuwenSwarm with its prompt and argument"
+
+if HOME="$fake_home" PATH="$agent_bin:$PATH" "$ROOT/bin/omarchy-agent-event" ../theme-set 2>/dev/null; then
+  fail "omarchy-agent-event refuses an event name that is a path"
+fi
+pass "omarchy-agent-event refuses an event name that is a path"

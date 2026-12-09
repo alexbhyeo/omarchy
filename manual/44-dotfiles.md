@@ -91,6 +91,8 @@ Omarchy fires hooks at a handful of moments, and you can hang your own scripts o
 
 Each of those directories already holds a `.sample` file showing the shape of a hook. Drop the `.sample` from the name to put it to work. To install a script you've written elsewhere, use `omarchy hook install post-boot ~/my-hook`, which copies it in and makes it executable.
 
+Each directory also holds `jiuwenswarm.sample`, which hands the event to JiuwenSwarm. Once JiuwenSwarm is installed, drop the `.sample` and write what the agent should do in `~/.config/omarchy/agent-events/<event>.md`; `{{argument}}` in it becomes the event's `$1`, such as the theme name. The agent runs one headless turn in the background, capped at four minutes, so the theme switch or update that fired the hook doesn't wait for it, and its answer lands in `journalctl --user -u 'omarchy-agent-event-*'`. An event with no prompt file runs nothing. In a headless run JiuwenSwarm refuses any tool call that would need your approval, `sudo` included, so prompts suited to these hooks read and report rather than change the system.
+
 Two notes for the package hooks:
 
 - `pre-refresh-pacman` is where custom repositories or `IgnorePkg` lines belong, since it runs before the package transaction.

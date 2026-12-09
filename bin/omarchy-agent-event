@@ -1,0 +1,47 @@
+#!/bin/bash
+
+# omarchy:summary=Run JiuwenSwarm in the background for an Omarchy hook event
+# omarchy:args=<event> [argument]
+# omarchy:hidden=true
+
+# The jiuwenswarm hook samples call this. The prompt for an event is the
+# user's own file, ~/.config/omarchy/agent-events/<event>.md, with
+# {{argument}} standing for the hook's $1 (a theme or font name, a battery
+# level). No prompt file, or no JiuwenSwarm, means nothing runs.
+#
+# Hooks hold up whatever fired them (a theme switch, an update), so the agent
+# runs as a transient user unit and this returns at once. That unit is one
+# headless turn: JiuwenSwarm refuses every tool call needing approval there,
+# sudo included. Its answer goes to the journal, under
+# omarchy-agent-event-<event>-*.
+
+set -euo pipefail
+
+event=${1:-}
+argument=${2:-}
+
+# The event names a file and a unit, so it stays a plain hook label.
+if [[ ! $event =~ ^[a-z0-9-]+$ ]]; then
+  echo "Usage: omarchy-agent-event <event> [argument]" >&2
+  exit 2
+fi
+
+prompt_file="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/agent-events/$event.md"
+agent="$HOME/.local/bin/jiuwenswarm-process"
+
+if [[ ! -f $prompt_file || ! -x $agent ]]; then
+  exit 0
+fi
+
+prompt=$(<"$prompt_file")
+prompt=${prompt//"{{argument}}"/$argument}
+if [[ -z ${prompt//[[:space:]]/} ]]; then
+  exit 0
+fi
+
+unit="omarchy-agent-event-$event-$EPOCHSECONDS-$$"
+systemd-run --user --collect --quiet --unit="$unit" \
+  --description="JiuwenSwarm for the $event hook" \
+  --property=RuntimeMaxSec=300 \
+  "$agent" --timeout 240 --cwd "$HOME" "$prompt"
+echo "Started $unit"

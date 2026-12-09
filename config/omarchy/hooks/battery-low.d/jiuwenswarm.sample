@@ -1,0 +1,10 @@
+#!/bin/bash
+
+# This hook is called with the current battery percentage.
+# It hands the event to JiuwenSwarm, which runs the prompt in
+# ~/.config/omarchy/agent-events/battery-low.md in the background, with {{argument}}
+# replaced by $1. Its answer goes to: journalctl --user -u 'omarchy-agent-event-*'
+# To put it into use, install JiuwenSwarm, write that prompt file, and remove
+# .sample from this file name.
+
+omarchy-agent-event battery-low "$@"

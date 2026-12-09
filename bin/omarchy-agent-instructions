@@ -16,7 +16,9 @@
 # for both. Devin and Muse also read ~/.claude/CLAUDE.md, so a link of their
 # own would load the rules twice. OpenClaw's and Hermes' global files are the
 # agent's persona rather than coding rules, Cursor keeps user rules in its
-# cloud dashboard, and Ori has no global file.
+# cloud dashboard, and Ori has no global file. JiuwenSwarm reads every file in
+# ~/.jiuwen/rules/ beside ~/.jiuwen/JIUWENSWARM.md, so its link is a rules file
+# of its own and the user's JIUWENSWARM.md is left alone.
 
 set -euo pipefail
 
@@ -48,6 +50,7 @@ declare -A links=(
   [qwen]="${QWEN_HOME:-$HOME/.qwen}/AGENTS.md"
   [mcode]="${MINIMAX_DATA_DIR:-$HOME/.minimax}/AGENTS.md"
   [kilo]="$config/kilo/AGENTS.md"
+  [jiuwenswarm]="$HOME/.jiuwen/rules/AGENTS.md"
   [freebuff]="$HOME/.AGENTS.md"
 )
 

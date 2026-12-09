@@ -24,6 +24,10 @@ dirs=(~/.agents/skills ~/.claude/skills ~/.codex/skills ~/.pi/agent/skills ~/.ge
 for profile in ~/.hermes/profiles/*/; do
   [[ -d $profile ]] && dirs+=("${profile%/}/skills")
 done
+# JiuwenSwarm loads installed skills from its agent workspace, which exists once
+# it is installed; nothing is created for anyone who never installed it.
+jiuwenswarm_skills="${JIUWENSWARM_DATA_DIR:-$HOME/.jiuwenswarm}/profile/agent/workspace/skills"
+[[ -d $jiuwenswarm_skills ]] && dirs+=("$jiuwenswarm_skills")
 
 for dir in "${dirs[@]}"; do
   mkdir -p "$dir"

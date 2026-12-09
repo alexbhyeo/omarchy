@@ -1,0 +1,52 @@
+#!/bin/bash
+
+# omarchy:summary=Install JiuwenSwarm for the default agent as a per-user uv tool
+# omarchy:args=<--check|--now|--remove>
+# omarchy:examples=omarchy install jiuwenswarm cli --now | omarchy install jiuwenswarm cli --check
+
+# JiuwenSwarm ships as a Python package (workswarm), not an Arch package, so
+# uv installs it as a user tool: its own Python and venv under
+# ~/.local/share/uv/tools/workswarm, its commands in ~/.local/bin. No sudo.
+#
+# The jiuwen-omarchy branch carries --prompt-interactive, which omarchy-agent
+# uses to open the CLI with a starting prompt; it installs from there until
+# that flag reaches upstream's develop. OMARCHY_JIUWENSWARM_SOURCE points the
+# install elsewhere: another git ref, or a local checkout.
+#
+# Each mode is named outright, as for omarchy-install-hermes-cli: a menu guard
+# runs --check, so a default of --now would turn a guard into an install.
+
+set -euo pipefail
+
+source=${OMARCHY_JIUWENSWARM_SOURCE:-git+https://github.com/alexbhyeo/jiuwenswarm.git@jiuwen-omarchy}
+command="$HOME/.local/bin/jiuwenswarm-process"
+data_dir=${JIUWENSWARM_DATA_DIR:-$HOME/.jiuwenswarm}
+
+case ${1:-} in
+--check)
+  # One file test: cheap enough for the Install and Remove menu guards.
+  [[ -x $command ]]
+  ;;
+--now)
+  echo "Installing JiuwenSwarm from $source..."
+  uv tool install --force --python 3.13 "$source"
+  # The folder JiuwenSwarm loads installed skills from, so Omarchy's skills are
+  # linked in before the first session creates it.
+  mkdir -p "$data_dir/profile/agent/workspace/skills"
+  omarchy-agent-skills-link
+  ;;
+--remove)
+  # Sessions, settings and keys under ~/.jiuwenswarm stay, as for every agent
+  # omarchy-remove-ai-cli removes.
+  uv tool uninstall workswarm
+  rm -f "$HOME/.local/share/applications/omarchy-agent-jiuwenswarm.desktop"
+  agent_file="$HOME/.config/omarchy/defaults/agent"
+  if [[ -f $agent_file ]] && grep -qx "jiuwenswarm" "$agent_file"; then
+    rm -f "$agent_file"
+  fi
+  ;;
+*)
+  echo "Usage: omarchy-install-jiuwenswarm-cli <--check|--now|--remove>" >&2
+  exit 1
+  ;;
+esac

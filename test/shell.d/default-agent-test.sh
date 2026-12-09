@@ -558,6 +558,7 @@ assert_launch mcode mcode -- "Review this project"
 : >"$notification_history"
 assert_launch freebuff freebuff
 assert_launch kilo kilo --auto "--prompt=Review this project"
+assert_launch jiuwenswarm jiuwenswarm-process "--prompt-interactive=Review this project"
 assert_launch devin devin --permission-mode dangerous --respect-workspace-trust false -- "Review this project"
 assert_launch amp bash -c 'printf "%s\n" "$1" | exec "$0" --dangerously-allow-all' amp "Review this project"
 [[ $(<"$clipboard_log") == "Review this project" ]] || fail "Freebuff launcher puts the prompt on the clipboard"
@@ -599,10 +600,29 @@ assert_bypass mcode mcode
 : >"$notification_history"
 assert_bypass freebuff freebuff
 assert_bypass kilo kilo --auto
+assert_bypass jiuwenswarm jiuwenswarm-process
 assert_bypass devin devin --permission-mode dangerous --respect-workspace-trust false
 assert_bypass amp amp --dangerously-allow-all
 [[ ! -s $clipboard_log && ! -s $notification_history ]] || fail "Freebuff launcher leaves the clipboard alone without a prompt"
 pass "agent launcher skips permission prompts for every supported agent"
+
+# JiuwenSwarm resumes by session id, so --continue asks it for its newest one,
+# and opens a new session when it has none.
+cat >"$mock_bin/jiuwenswarm-process" <<'SH'
+#!/bin/bash
+[[ $1 == "--latest-session" && -n ${OMARCHY_TEST_JIUWENSWARM_LATEST:-} ]] || exit 1
+echo "$OMARCHY_TEST_JIUWENSWARM_LATEST"
+SH
+chmod +x "$mock_bin/jiuwenswarm-process"
+hash -r
+printf '%s\n' jiuwenswarm >"$agent_file"
+OMARCHY_TEST_JIUWENSWARM_LATEST=session-7 omarchy-agent --continue
+assert_launched jiuwenswarm "continues its newest session" jiuwenswarm-process --session session-7
+omarchy-agent --continue
+assert_launched jiuwenswarm "opens a new session when there is none to continue" jiuwenswarm-process
+rm "$mock_bin/jiuwenswarm-process"
+hash -r
+pass "JiuwenSwarm continues its newest session, or opens a new one"
 
 printf '%s\n' "opencode" >"$agent_file"
 omarchy-agent

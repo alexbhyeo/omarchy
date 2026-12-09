@@ -991,6 +991,9 @@
   "install.ai.cli.grok": {
     "label": "Grok Build"
   },
+  "install.ai.cli.jiuwenswarm": {
+    "label": "JiuwenSwarm"
+  },
   "install.ai.cli.kilo": {
     "label": "Kilo"
   },
@@ -1321,6 +1324,9 @@
   },
   "remove.ai.cli.grok": {
     "label": "Grok Build"
+  },
+  "remove.ai.cli.jiuwenswarm": {
+    "label": "JiuwenSwarm"
   },
   "remove.ai.cli.kilo": {
     "label": "Kilo"

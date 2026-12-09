@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Name=JiuwenSwarm
+Comment=Start JiuwenSwarm in a terminal
+Exec=omarchy-agent --agent jiuwenswarm --app-id=org.omarchy.jiuwenswarm
+Icon=omarchy-agent-jiuwenswarm
+X-Omarchy-Titlebar-Icon=omarchy-agent-jiuwenswarm-logo
+StartupWMClass=org.omarchy.jiuwenswarm
+Terminal=false
+Type=Application
+Categories=Development;
+X-Omarchy-Dock-Click=new

@@ -325,6 +325,20 @@ amp)
     command=(amp --dangerously-allow-all)
   fi
   ;;
+jiuwenswarm)
+  # JiuwenSwarm's interactive CLI has no flag to skip its approval prompts. A
+  # positional prompt is one headless turn that exits, so a starting prompt
+  # goes through --prompt-interactive, bound so a leading dash stays literal.
+  # --continue resumes the newest session, or opens a new one when there is none.
+  resume_supported=true
+  command=(jiuwenswarm-process)
+  if [[ -n $session ]]; then
+    command+=(--session "$session")
+  elif [[ $continue_last == "true" ]] && latest=$(jiuwenswarm-process --latest-session 2>/dev/null) && [[ -n $latest ]]; then
+    command+=(--session "$latest")
+  fi
+  [[ -n ${prompt:-} ]] && command+=("--prompt-interactive=$prompt")
+  ;;
 *)
   echo "Unsupported default agent: $agent" >&2
   exit 1

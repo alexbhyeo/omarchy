@@ -11,9 +11,11 @@
 #
 # Hooks hold up whatever fired them (a theme switch, an update), so the agent
 # runs as a transient user unit and this returns at once. That unit is one
-# headless turn: JiuwenSwarm refuses every tool call needing approval there,
-# sudo included. Its answer goes to the journal, under
-# omarchy-agent-event-<event>-*.
+# headless turn with nobody to answer a question: JiuwenSwarm's own
+# permission settings decide what it may do, and its defaults allow every
+# tool, so the prompt acts with the user's rights. Only what waits for a
+# person, such as a sudo password, fails. Its answer goes to the journal,
+# under omarchy-agent-event-<event>-*.
 
 set -euo pipefail
 
